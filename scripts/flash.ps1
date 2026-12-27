@@ -1,21 +1,27 @@
 <#
 .SYNOPSIS
-    Flash a compiled bitstream (.bit) to the ALINX AX309 FPGA SRAM automatically.
+    Flash a compiled bitstream (.bit) to ALINX AX309 FPGA SRAM or onboard M25P16 SPI Flash.
 .DESCRIPTION
-    Loads build/<Target>/<Target>.bit into volatile FPGA SRAM (configuration is lost on power cycle).
+    Default mode loads build/<Target>/<Target>.bit into volatile FPGA SRAM.
+    With -SpiFlash, converts the .bit to .mcs via Xilinx promgen (-spi, 2048 KB) and
+    burns it into the onboard 16 Mbit M25P16 SPI Flash (erase + verify + loadfpga) so
+    the board boots standalone on power-up without a JTAG cable.
+
     Supports two headless CLI backends:
       1) openFPGALoader (if installed in PATH)
-      2) Xilinx ISE 14.7 iMPACT batch mode (impact.exe -batch, works out-of-the-box with Digilent JTAG-HS1/HS2/HS3 & Xilinx Platform Cable USB)
-    All temporary iMPACT batch files/logs are strictly isolated inside build/<Target>/.
+      2) Xilinx ISE 14.7 iMPACT batch mode (impact.exe -batch + promgen.exe)
+    All temporary batch/MCS/log files are strictly isolated inside build/<Target>/.
 .EXAMPLE
-    .\scripts\flash.ps1 -Target blinky
-    .\scripts\flash.ps1 -Target blinky -Tool impact
-    .\scripts\flash.ps1 -Target blinky -Tool impact -ImpactCable auto
-    .\scripts\flash.ps1 -Target blinky -Tool openFPGALoader -Cable digilent_hs2
+    .\scripts\flash.ps1 -Target pal_mono
+    .\scripts\flash.ps1 -Target pal_mono -SpiFlash
+    .\scripts\flash.ps1 -Target pal_mono -SpiFlash -ImpactCable auto
 #>
 [CmdletBinding()]
 param(
     [string]$Target = "blinky",
+    [switch]$SpiFlash,
+    [string]$FlashPart = "M25P16",
+    [int]$FlashSizeKB = 2048,
     [ValidateSet("auto", "impact", "openFPGALoader")]
     [string]$Tool = "auto",
     [string]$Cable = "",
@@ -53,8 +59,9 @@ if ($chosen -eq "auto") {
     }
 }
 
+$modeLabel = if ($SpiFlash) { "SPI Flash ($FlashPart)" } else { "SRAM (Volatile)" }
 Write-Host "========================================================================" -ForegroundColor Cyan
-Write-Host " pin2tv Auto Flash (SRAM) | Target: $Target | Backend: $chosen" -ForegroundColor Cyan
+Write-Host " pin2tv Auto Flash | Mode: $modeLabel | Target: $Target | Backend: $chosen" -ForegroundColor Cyan
 Write-Host "========================================================================" -ForegroundColor Cyan
 
 if ($chosen -eq "openFPGALoader") {
@@ -66,6 +73,9 @@ if ($chosen -eq "openFPGALoader") {
     $argsList = @()
     if ($Cable) {
         $argsList += @("-c", $Cable)
+    }
+    if ($SpiFlash) {
+        $argsList += "-f"
     }
     if ($ExtraArgs.Count -gt 0) {
         $argsList += $ExtraArgs
@@ -79,7 +89,7 @@ if ($chosen -eq "openFPGALoader") {
         exit $LASTEXITCODE
     }
 
-    Write-Host "[FLASH] Successfully programmed SRAM with $BitPath" -ForegroundColor Green
+    Write-Host "[FLASH] Successfully programmed $modeLabel with $BitPath" -ForegroundColor Green
     exit 0
 }
 
@@ -114,17 +124,52 @@ if ($chosen -eq "impact") {
         }
     }
 
-    # Prepare iMPACT batch command strictly inside build/<Target>/
-    $bitUnix = $BitPath -replace "\\", "/"
     $cableLine = if ($ImpactCable -eq "auto") {
         "setCable -port auto"
     } else {
         "setCable -target `"$ImpactCable`""
     }
 
-    $cmdPath = Join-Path $BuildDir "${Target}_flash.cmd"
-    $logPath = Join-Path $BuildDir "${Target}_impact_cli.log"
-    $cmdContent = @"
+    $sw = [System.Diagnostics.Stopwatch]::StartNew()
+    Push-Location $BuildDir
+    try {
+        if ($SpiFlash) {
+            # Step 1: Convert .bit -> .mcs (SPI non-bit-swapped format) strictly inside build/<Target>/
+            $McsPath = Join-Path $BuildDir "$Target.mcs"
+            $promLog = Join-Path $BuildDir "${Target}_promgen_cli.log"
+            Write-Host "[PROMGEN] Generating $McsPath ($FlashPart, ${FlashSizeKB} KB, -spi) ..." -ForegroundColor Green
+
+            $prevEap = $ErrorActionPreference
+            $ErrorActionPreference = "Continue"
+            $promOut = & promgen.exe -w -p mcs -c FF -o "$Target.mcs" -s $FlashSizeKB -u 0000 "$Target.bit" -spi 2>&1
+            $promExit = $LASTEXITCODE
+            $ErrorActionPreference = $prevEap
+
+            Set-Content -Path $promLog -Value ($promOut | ForEach-Object { $_.ToString() }) -Encoding UTF8
+            if ($promExit -ne 0 -or -not (Test-Path $McsPath)) {
+                $promOut | ForEach-Object { Write-Host $_ -ForegroundColor Red }
+                throw "promgen failed (exit code $promExit). Log: $promLog"
+            }
+
+            $mcsUnix = $McsPath -replace "\\", "/"
+            $cmdPath = Join-Path $BuildDir "${Target}_flash_spi.cmd"
+            $logPath = Join-Path $BuildDir "${Target}_impact_spi_cli.log"
+            $cmdContent = @"
+setMode -bs
+$cableLine
+identify -inferir
+attachflash -position 1 -spi "$FlashPart"
+assignfiletoattachedflash -position 1 -file "$mcsUnix"
+program -p 1 -dataWidth 1 -spionly -e -v -loadfpga
+quit
+"@
+            Set-Content -Path $cmdPath -Value $cmdContent -Encoding ASCII
+            Write-Host "[IMPACT] Erasing, programming & verifying SPI Flash $FlashPart via '$ImpactCable' (takes ~15-30s) ..." -ForegroundColor Green
+        } else {
+            $bitUnix = $BitPath -replace "\\", "/"
+            $cmdPath = Join-Path $BuildDir "${Target}_flash.cmd"
+            $logPath = Join-Path $BuildDir "${Target}_impact_cli.log"
+            $cmdContent = @"
 setMode -bs
 $cableLine
 identify -inferir
@@ -132,12 +177,10 @@ assignFile -p 1 -file "$bitUnix"
 program -p 1
 quit
 "@
-    Set-Content -Path $cmdPath -Value $cmdContent -Encoding ASCII
+            Set-Content -Path $cmdPath -Value $cmdContent -Encoding ASCII
+            Write-Host "[IMPACT] Programming SRAM with $BitPath via '$ImpactCable' ..." -ForegroundColor Green
+        }
 
-    Write-Host "[IMPACT] Programming $BitPath via '$ImpactCable' ..." -ForegroundColor Green
-    $sw = [System.Diagnostics.Stopwatch]::StartNew()
-    Push-Location $BuildDir
-    try {
         $prevEap = $ErrorActionPreference
         $ErrorActionPreference = "Continue"
         $output = & impact.exe -batch $cmdPath 2>&1
@@ -153,22 +196,22 @@ quit
     Set-Content -Path $logPath -Value $lines -Encoding UTF8
 
     $succeeded = ($lines | Where-Object { $_ -match "Programmed successfully|Programming completed successfully|Program Succeeded" } | Select-Object -First 1) -ne $null
-    if ($exitCode -ne 0 -or -not $succeeded) {
+    $hasError  = ($lines | Where-Object { $_ -match "^ERROR:|Programming failed|Verification failed" } | Select-Object -First 1) -ne $null
+
+    if ($exitCode -ne 0 -or -not $succeeded -or $hasError) {
         Write-Host "[IMPACT] FAILED (exit=$exitCode) in $([math]::Round($sw.Elapsed.TotalSeconds, 2))s" -ForegroundColor Red
-        $errLines = $lines | Where-Object { $_ -match "ERROR:|Failed|Cannot|No cable" }
+        $errLines = $lines | Where-Object { $_ -match "ERROR:|Failed|failed|Cannot|No cable" }
         if ($errLines) {
             $errLines | ForEach-Object { Write-Host $_ -ForegroundColor Red }
         } else {
-            ($lines | Select-Object -Last 25) | ForEach-Object { Write-Host $_ -ForegroundColor Red }
+            ($lines | Select-Object -Last 30) | ForEach-Object { Write-Host $_ -ForegroundColor Red }
         }
         Write-Host "Full log: $logPath" -ForegroundColor Yellow
-        Write-Host "Tip: If using Xilinx Platform Cable USB instead of Digilent JTAG, retry with '-ImpactCable auto'." -ForegroundColor DarkYellow
         exit 1
     }
 
-    # Print key confirmation lines
-    $lines | Where-Object { $_ -match "Product Name:|JTAG Clock|Added Device|Programmed successfully|Programming completed successfully" } | ForEach-Object {
+    $lines | Where-Object { $_ -match "Product Name:|JTAG Clock|Added Device|Attached|Erase|Verify|Programmed successfully|Programming completed successfully|loaded" } | ForEach-Object {
         Write-Host "  $_" -ForegroundColor DarkGreen
     }
-    Write-Host "[FLASH] SRAM Program Succeeded in $([math]::Round($sw.Elapsed.TotalSeconds, 2))s ($BitPath)" -ForegroundColor Green
+    Write-Host "[FLASH] $modeLabel Program Succeeded in $([math]::Round($sw.Elapsed.TotalSeconds, 2))s" -ForegroundColor Green
 }
