@@ -263,18 +263,31 @@ module pal_mono_top (
     );
 
     // -------------------------------------------------------------------------
-    // 6. Dual-Mode 1-Bit 49.75 MHz AM Modulator + Spartan-6 OSERDES2 (4:1 SDR)
+    // 6. 6.5 MHz FM Sound Carrier ("Ode to Joy") + Dual-Carrier 1-Bit RF Modulator
+    //    + Spartan-6 OSERDES2 (4:1 SDR @ 398.000 Mbps)
     // -------------------------------------------------------------------------
+    wire signed [23:0] fm_dev_step;
+
+    pal_audio_melody #(
+        .STEP_CYCLES (24875000),
+        .GAP_CYCLES  (2487500)
+    ) u_audio_melody (
+        .clk         (clk_sys),
+        .rst_n       (rst_n),
+        .fm_dev_step (fm_dev_step)
+    );
+
     wire [3:0] rf_bits;
 
     rf_am_mod_1bit u_rf_mod (
-        .clk     (clk_sys),
-        .rst_n   (rst_n),
-        .rf_en   (rf_en),
-        .ds_mode (ds_mode),
-        .is_sync (tc_sync),
-        .env_amp (tc_env_amp),
-        .rf_bits (rf_bits)
+        .clk         (clk_sys),
+        .rst_n       (rst_n),
+        .rf_en       (rf_en),
+        .ds_mode     (ds_mode),
+        .is_sync     (tc_sync),
+        .env_amp     (tc_env_amp),
+        .fm_dev_step (fm_dev_step),
+        .rf_bits     (rf_bits)
     );
 
     // OSERDES2 shifts D1 -> D2 -> D3 -> D4 at 398.000 Mbps

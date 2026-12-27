@@ -78,7 +78,7 @@ module pal_rf_clkgen (
     // Using COMPENSATION="INTERNAL" allows independent CMT placement adjacent to Bank 1.
     // -------------------------------------------------------------------------
     PLL_ADV #(
-        .BANDWIDTH             ("OPTIMIZED"),
+        .BANDWIDTH             ("LOW"),
         .CLKIN1_PERIOD         (10.050),
         .CLKIN2_PERIOD         (10.050),
         .CLKFBOUT_MULT         (8),

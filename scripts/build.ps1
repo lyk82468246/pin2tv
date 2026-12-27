@@ -44,6 +44,7 @@ $Targets = @{
             "rtl\pal\pal_rf_clkgen.v",
             "rtl\pal\pal_sync_gen.v",
             "rtl\pal\pal_testcard_mono.v",
+            "rtl\pal\pal_audio_melody.v",
             "rtl\pal\rf_am_mod_1bit.v",
             "rtl\pal\pal_mono_top.v"
         )

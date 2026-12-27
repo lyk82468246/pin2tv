@@ -45,6 +45,7 @@ $Testbenches = @{
     "tb_rf_am_mod" = @{
         Top     = "tb_rf_am_mod"
         Sources = @(
+            "rtl\pal\pal_audio_melody.v",
             "rtl\pal\rf_am_mod_1bit.v",
             "sim\tb_rf_am_mod.v"
         )

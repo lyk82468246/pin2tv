@@ -1,116 +1,201 @@
 // =============================================================================
 // Module: rf_am_mod_1bit
-// Project: pin2tv (Milestone 1 — Dual-Mode 1-Bit 49.75 MHz AM RF Modulator)
+// Project: pin2tv (Milestone 1+ — Dual-Carrier 1-Bit RF Modulator:
+//                  49.750 MHz PAL-D Vision AM + 56.250 MHz (+6.5 MHz) FM Audio)
 // Standard: Strict Verilog-2001 (Spartan-6 ISE 14.7)
-// Architecture:
-//   - Clocked at 99.500 MHz (2 cycles per 49.750 MHz carrier period)
-//   - Outputs 4-bit serial words rf_bits[3:0] -> OSERDES2 (D1=rf_bits[0] first)
-//   - Effective RF sample rate = 398.000 Mbps = 8 slots per 49.75 MHz period:
-//       k=0 ( 0.0% duty): 0000_0000 -> fundamental amplitude   0.0% (  0 / 255)
-//       k=1 (12.5% duty): 0100_0000 -> fundamental amplitude  38.3% ( 98 / 255)
-//       k=2 (25.0% duty): 0110_0000 -> fundamental amplitude  70.7% (180 / 255)
-//       k=3 (37.5% duty): 0111_0000 -> fundamental amplitude  92.4% (236 / 255)
-//       k=4 (50.0% duty): 1111_0000 -> fundamental amplitude 100.0% (255 / 255)
-//   - Modes:
-//       ds_mode = 0: Pure 5-level RF-PWM lookup (simplest, deterministic)
-//       ds_mode = 1: 1st-order error-diffusion Delta-Sigma dithering across
-//                    49.75 MHz carrier cycles for smooth continuous grayscales
-//                    (sync tips ALWAYS locked to k=4 with error reset to 0!)
-//   - RF mute: rf_en = 0 forces constant 4'b0000 (zero RF emission).
+// Architecture (398.000 Mbps = 4 parallel samples/cycle @ 99.500 MHz):
+//   - ds_mode = 1 (Default — Bandpass Delta-Sigma Video + 6.5 MHz FM Audio):
+//       Synthesizes s[n] = Av(t)*cos(2*pi*49.75M*t) + Aa*cos(2*pi*56.25M*t + phi_fm)
+//       Quantized via unconditionally stable 4-lane parallel Bandpass Delta-Sigma:
+//         NTF(z) = 1 + z^-4  (exact spectral null at fs/8 = 49.750 MHz!)
+//         Each lane l in {0..3} updates independently:
+//           u[l]      = x[l] + e[l]
+//           bit[l]    = (u[l] >= 0) ? 1'b1 : 1'b0   (Q = +512 / -512)
+//           e_next[l] = (bit[l] ? +512 : -512) - u[l]
+//       Vision sync peak Av = 334 (0.652*Q), Audio carrier Aa = 96 (0.188*Q, ~-11 dB)
+//       Peak sum = 430 < 512 => strictly bounded |e[l]| <= 512, 0 DSP48A1s!
+//   - ds_mode = 0 (Pure 5-level 49.75 MHz RF-PWM, Video-only comparison mode):
+//       Classic deterministic 8-slot PWM lookup (0% / 12.5% / 25% / 37.5% / 50%).
+//   - rf_en = 0: Forces constant 4'b0000 (zero RF emission).
 // =============================================================================
 
 `timescale 1ns / 1ps
 
 module rf_am_mod_1bit (
-    input  wire       clk,       // 99.500 MHz (2 cycles per 49.75 MHz period)
-    input  wire       rst_n,
-    input  wire       rf_en,     // 1 = transmit enabled, 0 = silent (4'b0000)
-    input  wire       ds_mode,   // 0 = pure RF-PWM, 1 = 1st-order Delta-Sigma dither
-    input  wire       is_sync,   // 1 = sync tip (hard-locked to k=4, no dither)
-    input  wire [7:0] env_amp,   // Desired 49.75 MHz carrier envelope (0..255)
-    output reg  [3:0] rf_bits    // 4-bit word to OSERDES2 (bit 0 shifts out first)
+    input  wire               clk,          // 99.500 MHz (4 RF bits/cycle = 398 Mbps)
+    input  wire               rst_n,
+    input  wire               rf_en,        // 1 = transmit enabled, 0 = silent (4'b0000)
+    input  wire               ds_mode,      // 1 = Bandpass DSM (Video+Audio), 0 = Pure RF-PWM
+    input  wire               is_sync,      // 1 = sync tip (100% vision amplitude)
+    input  wire [7:0]         env_amp,      // Vision AM envelope (0..255; Sync=255, Blank=191, Black=179, White=32)
+    input  wire signed [23:0] fm_dev_step,  // Signed FM phase-step offset for 56.25 MHz sound NCO
+    output reg  [3:0]         rf_bits       // 4-bit word to OSERDES2 (bit 0 = D1 shifts out first)
 );
 
-    // Physical 49.75 MHz fundamental levels (normalized to 255 = sin(pi/2))
-    localparam signed [9:0] Q_LVL_0 = 10'sd0;
-    localparam signed [9:0] Q_LVL_1 = 10'sd98;
-    localparam signed [9:0] Q_LVL_2 = 10'sd180;
-    localparam signed [9:0] Q_LVL_3 = 10'sd236;
-    localparam signed [9:0] Q_LVL_4 = 10'sd255;
+    // -------------------------------------------------------------------------
+    // 56.250 MHz Audio FM Carrier NCO (398.000 MHz sample rate, 4 lanes/clock)
+    //   Nominal step = (56.25 / 398.0) * 2^32 = 607,014,686.5 -> 32'd607014687
+    //   Exact frequency = 56,250,000.044 Hz (< 0.001 ppm error)
+    // -------------------------------------------------------------------------
+    localparam [31:0] AUDIO_STEP_NOM = 32'd607014687;
 
-    // Nearest-level decision thresholds (midpoints between adjacent Q_LVL)
-    localparam signed [9:0] TH_01   = 10'sd49;
-    localparam signed [9:0] TH_12   = 10'sd139;
-    localparam signed [9:0] TH_23   = 10'sd208;
-    localparam signed [9:0] TH_34   = 10'sd245;
+    wire [31:0] fm_step   = AUDIO_STEP_NOM + {{8{fm_dev_step[23]}}, fm_dev_step};
+    wire [31:0] fm_step_2 = {fm_step[30:0], 1'b0};
+    wire [31:0] fm_step_3 = fm_step_2 + fm_step;
+    wire [31:0] fm_step_4 = {fm_step[29:0], 2'b00};
 
-    reg               half_phase; // 0 = first 4 slots (pulse half), 1 = second 4 slots (0000)
-    reg signed [9:0]  err_acc;    // 1st-order Delta-Sigma error accumulator
+    reg [31:0] audio_nco;
 
-    wire signed [9:0] target_val = $signed({2'b00, env_amp}) + (ds_mode ? err_acc : 10'sd0);
+    // -------------------------------------------------------------------------
+    // Pipeline Stage 1: Compute 4 parallel vision & audio samples (registered)
+    // -------------------------------------------------------------------------
+    reg        half_phase;  // 0 = slots 0..3, 1 = slots 4..7 of 49.75 MHz carrier
+    reg        p1_rf_en;
+    reg        p1_ds_mode;
+    reg [3:0]  p1_pwm_bits;
 
-    reg [2:0]         q_idx;
-    reg signed [9:0]  q_val;
-    reg [3:0]         first_half_bits;
+    reg signed [11:0] p1_x0, p1_x1, p1_x2, p1_x3;
 
-    always @(*) begin
-        if (is_sync) begin
-            q_idx = 3'd4;
-            q_val = Q_LVL_4;
-        end else if (target_val < TH_01) begin
-            q_idx = 3'd0;
-            q_val = Q_LVL_0;
-        end else if (target_val < TH_12) begin
-            q_idx = 3'd1;
-            q_val = Q_LVL_1;
-        end else if (target_val < TH_23) begin
-            q_idx = 3'd2;
-            q_val = Q_LVL_2;
-        end else if (target_val < TH_34) begin
-            q_idx = 3'd3;
-            q_val = Q_LVL_3;
-        end else begin
-            q_idx = 3'd4;
-            q_val = Q_LVL_4;
+    // Vision amplitude Av = 1.3125 * env (Sync=255 -> 334, White=32 -> 42)
+    wire [7:0]  eff_env = is_sync ? 8'd255 : env_amp;
+    wire [9:0]  av_full = {2'b00, eff_env} + {4'b0000, eff_env[7:2]} + {6'b000000, eff_env[7:4]};
+    // av_0707 = av_full * 0.703125 (~cos(45 deg) = 0.7071)
+    wire [9:0]  av_0707 = {1'b0, av_full[9:1]} + {3'b000, av_full[9:3]} +
+                          {4'b0000, av_full[9:4]} + {6'b000000, av_full[9:6]};
+
+    wire signed [11:0] av_pos  = $signed({2'b00, av_full});
+    wire signed [11:0] av_neg  = -$signed({2'b00, av_full});
+    wire signed [11:0] avd_pos = $signed({2'b00, av_0707});
+    wire signed [11:0] avd_neg = -$signed({2'b00, av_0707});
+
+    // Vision cos(2*pi*n/8) for slots 0..3 (half_phase=0) and slots 4..7 (half_phase=1)
+    wire signed [11:0] v0 = half_phase ? av_neg  : av_pos;
+    wire signed [11:0] v1 = half_phase ? avd_neg : avd_pos;
+    wire signed [11:0] v2 = 12'sd0;
+    wire signed [11:0] v3 = half_phase ? avd_pos : avd_neg;
+
+    // 4 parallel audio phases (top 6 bits -> 64-entry cosine LUT, amplitude = +/-96)
+    wire [31:0] phi0 = audio_nco;
+    wire [31:0] phi1 = audio_nco + fm_step;
+    wire [31:0] phi2 = audio_nco + fm_step_2;
+    wire [31:0] phi3 = audio_nco + fm_step_3;
+
+    // Quarter-wave cosine function (6-bit phase -> signed [-96 .. +96])
+    function signed [11:0] cos64_a96;
+        input [5:0] idx;
+        reg        neg;
+        reg [3:0]  qa;
+        reg [6:0]  mag;
+        begin
+            // cos(x): [0..15] +cos, [16..31] -cos(rev), [32..47] -cos, [48..63] +cos(rev)
+            neg = idx[5] ^ idx[4];
+            qa  = idx[4] ? (~idx[3:0]) : idx[3:0];
+            case (qa)
+                4'd0:  mag = 7'd96;
+                4'd1:  mag = 7'd95;
+                4'd2:  mag = 7'd93;
+                4'd3:  mag = 7'd90;
+                4'd4:  mag = 7'd86;
+                4'd5:  mag = 7'd81;
+                4'd6:  mag = 7'd75;
+                4'd7:  mag = 7'd68;
+                4'd8:  mag = 7'd60;
+                4'd9:  mag = 7'd52;
+                4'd10: mag = 7'd43;
+                4'd11: mag = 7'd34;
+                4'd12: mag = 7'd24;
+                4'd13: mag = 7'd14;
+                4'd14: mag = 7'd5;
+                default: mag = 7'd0;
+            endcase
+            cos64_a96 = neg ? -$signed({5'b00000, mag}) : $signed({5'b00000, mag});
         end
+    endfunction
 
-        // Centered pulse patterns in first half-period (bit 0 = slot 0, bit 3 = slot 3)
-        // Second half-period (slots 4..7) is always 4'b0000.
-        case (q_idx)
-            3'd0:    first_half_bits = 4'b0000;
-            3'd1:    first_half_bits = 4'b0010; // slot 1 high (12.5% duty)
-            3'd2:    first_half_bits = 4'b0110; // slots 1,2 high (25.0% duty, exact phase match)
-            3'd3:    first_half_bits = 4'b0111; // slots 0,1,2 high (37.5% duty)
-            default: first_half_bits = 4'b1111; // slots 0,1,2,3 high (50.0% duty)
-        endcase
+    wire signed [11:0] a0 = cos64_a96(phi0[31:26]);
+    wire signed [11:0] a1 = cos64_a96(phi1[31:26]);
+    wire signed [11:0] a2 = cos64_a96(phi2[31:26]);
+    wire signed [11:0] a3 = cos64_a96(phi3[31:26]);
+
+    // Pure RF-PWM (Mode 0 fallback, video-only deterministic 5 levels)
+    reg [3:0] pwm_first_half;
+    always @(*) begin
+        if (is_sync || eff_env >= 8'd245)      pwm_first_half = 4'b1111; // 50.0% -> 100.0%
+        else if (eff_env >= 8'd208)            pwm_first_half = 4'b0111; // 37.5% ->  92.4%
+        else if (eff_env >= 8'd139)            pwm_first_half = 4'b0110; // 25.0% ->  70.7%
+        else if (eff_env >= 8'd49)             pwm_first_half = 4'b0010; // 12.5% ->  38.3%
+        else                                   pwm_first_half = 4'b0000; //  0.0% ->   0.0%
     end
 
     always @(posedge clk) begin
         if (!rst_n) begin
-            half_phase <= 1'b0;
-            err_acc    <= 10'sd0;
-            rf_bits    <= 4'b0000;
+            half_phase  <= 1'b0;
+            audio_nco   <= 32'd0;
+            p1_rf_en    <= 1'b0;
+            p1_ds_mode  <= 1'b1;
+            p1_pwm_bits <= 4'b0000;
+            p1_x0       <= 12'sd0;
+            p1_x1       <= 12'sd0;
+            p1_x2       <= 12'sd0;
+            p1_x3       <= 12'sd0;
         end else begin
-            half_phase <= ~half_phase;
+            half_phase  <= ~half_phase;
+            audio_nco   <= audio_nco + fm_step_4;
+            p1_rf_en    <= rf_en;
+            p1_ds_mode  <= ds_mode;
+            p1_pwm_bits <= half_phase ? 4'b0000 : pwm_first_half;
+            p1_x0       <= v0 + a0;
+            p1_x1       <= v1 + a1;
+            p1_x2       <= v2 + a2;
+            p1_x3       <= v3 + a3;
+        end
+    end
 
-            if (!rf_en) begin
-                rf_bits <= 4'b0000;
-                err_acc <= 10'sd0;
-            end else if (!half_phase) begin
-                // First half of 49.75 MHz carrier period: emit quantized pulse & update error
-                rf_bits <= first_half_bits;
-                if (is_sync || !ds_mode) begin
-                    err_acc <= 10'sd0;
-                end else begin
-                    err_acc <= target_val - q_val;
-                end
-            end else begin
-                // Second half of 49.75 MHz carrier period: always low (slots 4..7 = 0000)
-                rf_bits <= 4'b0000;
-                if (is_sync || !ds_mode) begin
-                    err_acc <= 10'sd0;
-                end
-            end
+    // -------------------------------------------------------------------------
+    // Pipeline Stage 2: 4-Lane Parallel Bandpass Delta-Sigma (NTF = 1 + z^-4)
+    //   Exact spectral null at fs/8 = 49.750 MHz, wide quiet notch through 56.25 MHz.
+    //   Q = +/-512 (exact bit-width clean power of 2).
+    // -------------------------------------------------------------------------
+    localparam signed [11:0] Q_POS =  12'sd512;
+    localparam signed [11:0] Q_NEG = -12'sd512;
+
+    reg signed [11:0] err0, err1, err2, err3;
+
+    wire signed [11:0] u0 = p1_x0 + err0;
+    wire signed [11:0] u1 = p1_x1 + err1;
+    wire signed [11:0] u2 = p1_x2 + err2;
+    wire signed [11:0] u3 = p1_x3 + err3;
+
+    wire b0 = ~u0[11]; // 1 if u0 >= 0, else 0
+    wire b1 = ~u1[11];
+    wire b2 = ~u2[11];
+    wire b3 = ~u3[11];
+
+    always @(posedge clk) begin
+        if (!rst_n) begin
+            err0    <= 12'sd0;
+            err1    <= 12'sd0;
+            err2    <= 12'sd0;
+            err3    <= 12'sd0;
+            rf_bits <= 4'b0000;
+        end else if (!p1_rf_en) begin
+            err0    <= 12'sd0;
+            err1    <= 12'sd0;
+            err2    <= 12'sd0;
+            err3    <= 12'sd0;
+            rf_bits <= 4'b0000;
+        end else if (!p1_ds_mode) begin
+            err0    <= 12'sd0;
+            err1    <= 12'sd0;
+            err2    <= 12'sd0;
+            err3    <= 12'sd0;
+            rf_bits <= p1_pwm_bits;
+        end else begin
+            rf_bits <= {b3, b2, b1, b0};
+            err0    <= (b0 ? Q_POS : Q_NEG) - u0;
+            err1    <= (b1 ? Q_POS : Q_NEG) - u1;
+            err2    <= (b2 ? Q_POS : Q_NEG) - u2;
+            err3    <= (b3 ? Q_POS : Q_NEG) - u3;
         end
     end
 
