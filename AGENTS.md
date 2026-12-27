@@ -104,7 +104,7 @@ Always monitor utilization after every `map` / `par` run and respect the hard de
 ```powershell
 .\scripts\flash.ps1 -Target blinky
 ```
-- Uses `openFPGALoader` to load `build\<target>\<target>.bit` into AX309 SRAM (volatile configuration).
+- Automatically uses `openFPGALoader` if installed, or falls back seamlessly to headless **Xilinx ISE 14.7 `impact.exe -batch`** (default `digilent_plugin` for Digilent JTAG-HS1/HS2/HS3, or `-ImpactCable auto` for Xilinx Platform Cable USB) to load `build\<target>\<target>.bit` into AX309 SRAM.
 
 ---
 

@@ -91,11 +91,11 @@ pin2tv/
 ```
 构建成功后，所有中间文件均隔离在 `build\blinky\` 下，终端会自动打印 **LUT / BRAM / DSP48A1 资源使用率** 与 **Timing Score**，最终比特流位于 `build\blinky\blinky.bit`。
 
-### 4.4 烧录到 AX309 SRAM / Flash Bitstream
+### 4.4 一键烧录到 AX309 SRAM / Flash Bitstream
 ```powershell
 .\scripts\flash.ps1 -Target blinky
 ```
-（若尚未安装 `openFPGALoader`，也可通过 ISE iMPACT 命令行/GUI 下载 `build\blinky\blinky.bit`。）
+自动检测烧录后端：优先使用 `openFPGALoader`，若未安装则自动调用 ISE 14.7 原生无头 **`impact.exe -batch`**（支持 Digilent JTAG-HS1/HS2/HS3 与 Xilinx Platform Cable USB），零额外依赖一键下载到 AX309 SRAM。
 
 ---
 
