@@ -49,6 +49,22 @@ $Targets = @{
             "rtl\pal\pal_mono_top.v"
         )
     }
+    "pal_uhf" = @{
+        Top     = "pal_uhf_top"
+        Part    = "xc6slx9-2-ftg256"
+        Ucf     = "constraints\ax309_pal_uhf.ucf"
+        Sources = @(
+            "rtl\common\key_debounce.v",
+            "rtl\common\seg7_panel.v",
+            "rtl\common\buzzer_beep.v",
+            "rtl\pal\pal_rf_clkgen.v",
+            "rtl\pal\pal_sync_gen.v",
+            "rtl\pal\pal_testcard_mono.v",
+            "rtl\pal\pal_audio_melody.v",
+            "rtl\pal\rf_uhf_mod_1bit.v",
+            "rtl\pal\pal_uhf_top.v"
+        )
+    }
 }
 
 if (-not $Targets.ContainsKey($Target)) {

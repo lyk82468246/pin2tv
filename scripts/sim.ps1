@@ -50,6 +50,15 @@ $Testbenches = @{
             "sim\tb_rf_am_mod.v"
         )
     }
+    "tb_pal_uhf" = @{
+        Top     = "tb_pal_uhf"
+        Sources = @(
+            "rtl\pal\pal_sync_gen.v",
+            "rtl\pal\pal_audio_melody.v",
+            "rtl\pal\rf_uhf_mod_1bit.v",
+            "sim\tb_pal_uhf.v"
+        )
+    }
     "tb_console" = @{
         Top     = "tb_console"
         Sources = @(

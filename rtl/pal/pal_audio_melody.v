@@ -17,11 +17,17 @@ module pal_audio_melody #(
     // Eighth-note duration @ 99.5 MHz: 0.25 s = 24,875,000 cycles (120 BPM)
     parameter STEP_CYCLES = 24875000,
     // Articulation silence gap at end of non-tied notes: 25 ms = 2,487,500 cycles
-    parameter GAP_CYCLES  = 2487500
+    parameter GAP_CYCLES  = 2487500,
+    // Audio NCO increments (freq * 2^32 / clk_hz; defaults for 99.500 MHz)
+    parameter [31:0] INC_C5 = 32'd22586, // 523.25 Hz
+    parameter [31:0] INC_D5 = 32'd25352, // 587.33 Hz
+    parameter [31:0] INC_E5 = 32'd28457, // 659.25 Hz
+    parameter [31:0] INC_F5 = 32'd30149, // 698.46 Hz
+    parameter [31:0] INC_G5 = 32'd33841  // 783.99 Hz
 ) (
-    input  wire               clk,         // 99.500 MHz
+    input  wire               clk,
     input  wire               rst_n,
-    output reg  signed [23:0] fm_dev_step  // Signed phase-step offset for 398 MHz NCO
+    output reg  signed [23:0] fm_dev_step  // Signed phase-step offset for RF sound NCO
 );
 
     // Note pitch codes
@@ -31,13 +37,6 @@ module pal_audio_melody #(
     localparam [2:0] NOTE_E5   = 3'd3; // 659.25 Hz
     localparam [2:0] NOTE_F5   = 3'd4; // 698.46 Hz
     localparam [2:0] NOTE_G5   = 3'd5; // 783.99 Hz
-
-    // Audio NCO increments @ 99.500 MHz (32-bit phase accumulator: freq * 2^32 / 99.5e6)
-    localparam [31:0] INC_C5 = 32'd22586; // 523.25 Hz
-    localparam [31:0] INC_D5 = 32'd25352; // 587.33 Hz
-    localparam [31:0] INC_E5 = 32'd28457; // 659.25 Hz
-    localparam [31:0] INC_F5 = 32'd30149; // 698.46 Hz
-    localparam [31:0] INC_G5 = 32'd33841; // 783.99 Hz
 
     localparam [24:0] STEP_MAX = STEP_CYCLES - 1;
     localparam [24:0] GAP_TH   = STEP_CYCLES - GAP_CYCLES;

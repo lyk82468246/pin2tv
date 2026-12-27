@@ -1,64 +1,48 @@
 // =============================================================================
 // Module: pal_sync_gen
-// Project: pin2tv (Milestone 1 — Strict 625-Line / 50 Hz Interlaced PAL-D Sync)
-// Standard: Strict Verilog-2001 (ITU-R BT.470-6 PAL-D/K @ 99.500000 MHz)
-// Exact Integer Clock Relations (0 ppm drift):
-//   - f_clk     = 99.500000 MHz (T = 10.050251 ns)
-//   - Full line = 64.000 us = 6,368 clocks (exact)
-//   - Half line = 32.000 us = 3,184 clocks (exact)
-//   - Frame     = 625 lines = 1,250 half-lines (hl = 0..1249)
-//   - Normal H-sync  = 4.704 us =   468 clocks (0 .. 467)
-//   - Back porch     = 5.799 us =   577 clocks (468 .. 1044)
-//   - Active video   = 52.00 us = 5,174 clocks (1045 .. 6218)
-//   - Front porch    = 1.497 us =   149 clocks (6219 .. 6367)
-//   - Equalizing     = 2.352 us =   234 clocks low + 2,950 clocks high
-//   - Broad V-sync   = 27.30 us = 2,716 clocks low +   468 clocks serration high
-//
-// Half-line Frame Structure (ITU-R BT.470-6, hl = 0..1249):
-//   Field 1 (Odd):
-//     hl    0 ..    4 : 5 broad vertical sync pulses (lines 1, 2, 3a)
-//     hl    5 ..    9 : 5 post-equalizing pulses     (lines 3b, 4, 5)
-//     hl   10 ..   43 : 17 VBI blanked normal lines  (lines 6 .. 22)
-//     hl   44 ..  619 : 288 active video lines       (lines 23 .. 310)
-//     hl  620 ..  624 : 5 pre-equalizing pulses      (lines 311, 312, 313a)
-//   Field 2 (Even, exact 312.5-line = 625 half-line interlace offset):
-//     hl  625 ..  629 : 5 broad vertical sync pulses (lines 313b, 314, 315)
-//     hl  630 ..  634 : 5 post-equalizing pulses     (lines 316, 317, 318a)
-//     hl  635         : blank half-line (line 318b, no sync)
-//     hl  636 ..  669 : 17 VBI blanked normal lines  (lines 319 .. 335)
-//     hl  670 .. 1243 : 287 active video lines       (lines 336 .. 622)
-//     hl 1244         : blank half-line with H-sync  (line 623a)
-//     hl 1245 .. 1249 : 5 pre-equalizing pulses      (lines 623b, 624, 625)
+// Project: pin2tv (Strict 625-Line / 50 Hz Interlaced PAL-D Sync Generator)
+// Standard: Strict Verilog-2001 (ITU-R BT.470-6 PAL-D/K, Parameterized Clock)
+// Exact Integer Clock Presets (0 ppm drift):
+//   - 99.500 MHz (defaults, pal_mono):
+//       HALF_LINE_CLKS=3184 (6368/line), HSYNC=468, EQ=234, BROAD=2716,
+//       ACTIVE_START=1045, ACTIVE_END=6218 (5174 active clks = 52.00 us)
+//   - 94.250 MHz (pal_uhf):
+//       HALF_LINE_CLKS=3016 (6032/line), HSYNC=443, EQ=221, BROAD=2573,
+//       ACTIVE_START=990,  ACTIVE_END=5890 (4901 active clks = 52.00 us)
 // =============================================================================
 
 `timescale 1ns / 1ps
 
-module pal_sync_gen (
-    input  wire        clk,          // 99.500 MHz
+module pal_sync_gen #(
+    parameter integer HALF_LINE_CLKS = 3184,
+    parameter integer HSYNC_CLKS     = 468,
+    parameter integer EQ_CLKS        = 234,
+    parameter integer BROAD_CLKS     = 2716,
+    parameter integer ACTIVE_START   = 1045,
+    parameter integer ACTIVE_END     = 6218
+) (
+    input  wire        clk,
     input  wire        rst_n,
     output reg         sync_active,  // 1 = Sync tip level (100% AM carrier)
     output reg         blank_active, // 1 = Blanking level (75% AM carrier, when !sync_active)
     output reg         video_active, // 1 = Active picture window
     output reg         field_odd,    // 0 = Field 1 (odd), 1 = Field 2 (even)
     output reg         vsync_pulse,  // 1-cycle pulse at start of each field (50 Hz)
-    output reg  [12:0] active_x,     // 0 .. 5173 horizontal clock offset within active video
+    output reg  [12:0] active_x,     // Horizontal clock offset within active video
     output reg  [9:0]  frame_y,      // 0 .. 575 interlaced vertical line index
     output reg  [10:0] hl_idx,       // 0 .. 1249 current half-line index (for debug/TB)
-    output reg  [11:0] h_half_cnt    // 0 .. 3183 current clock within half-line (for debug/TB)
+    output reg  [11:0] h_half_cnt    // 0 .. HALF_LINE_CLKS-1 clock within half-line
 );
 
-    localparam [11:0] HALF_LINE_CLKS = 12'd3184;
-    localparam [11:0] HALF_LINE_MAX  = 12'd3183;
-    localparam [10:0] FRAME_HL_MAX   = 11'd1249;
+    localparam [11:0] HL_CLKS_12    = HALF_LINE_CLKS;
+    localparam [11:0] HALF_LINE_MAX = HALF_LINE_CLKS - 1;
+    localparam [10:0] FRAME_HL_MAX  = 11'd1249;
 
-    // Pulse widths at 99.500 MHz
-    localparam [11:0] HSYNC_CLKS     = 12'd468;   // 4.7035 us
-    localparam [11:0] EQ_CLKS        = 12'd234;   // 2.3518 us
-    localparam [11:0] BROAD_CLKS     = 12'd2716;  // 27.296 us (leaving 468 clks = 4.704 us serration)
-
-    // Full-line active horizontal boundaries (line_clk = 0 .. 6367)
-    localparam [12:0] ACTIVE_START   = 13'd1045;  // 468 (sync) + 577 (back porch)
-    localparam [12:0] ACTIVE_END     = 13'd6218;  // 1045 + 5174 - 1 (leaving 149 clks front porch)
+    localparam [11:0] HSYNC_12      = HSYNC_CLKS;
+    localparam [11:0] EQ_12         = EQ_CLKS;
+    localparam [11:0] BROAD_12      = BROAD_CLKS;
+    localparam [12:0] ACT_START_13  = ACTIVE_START;
+    localparam [12:0] ACT_END_13    = ACTIVE_END;
 
     // Half-line & clock counters
     reg [11:0] h_cnt;
@@ -80,7 +64,7 @@ module pal_sync_gen (
         end
     end
 
-    // Classify current half-line
+    // Classify current half-line (strict ITU-R BT.470-6 625-line interlaced)
     wire is_broad_vsync;
     wire is_equalizing;
     wire is_normal_hsync_hl;
@@ -98,7 +82,6 @@ module pal_sync_gen (
         (hl_cnt >= 11'd630 && hl_cnt <= 11'd634) ||
         (hl_cnt >= 11'd1245);
 
-    // Every normal line begins on an EVEN half-line (hl_cnt[0] == 1'b0)
     assign is_normal_hsync_hl =
         (~is_broad_vsync) && (~is_equalizing) && (hl_cnt[0] == 1'b0);
 
@@ -106,25 +89,21 @@ module pal_sync_gen (
     assign is_f2_active_hl = (hl_cnt >= 11'd670 && hl_cnt <= 11'd1243);
     assign is_active_line  = is_f1_active_hl || is_f2_active_hl;
 
-    // Full-line horizontal clock coordinate (0 .. 6367)
+    // Full-line horizontal clock coordinate (0 .. 2*HALF_LINE_CLKS - 1)
     wire [12:0] h_line_clk;
-    assign h_line_clk = hl_cnt[0] ? ({1'b0, h_cnt} + {1'b0, HALF_LINE_CLKS}) : {1'b0, h_cnt};
+    assign h_line_clk = hl_cnt[0] ? ({1'b0, h_cnt} + {1'b0, HL_CLKS_12}) : {1'b0, h_cnt};
 
-    // Combinational next-state sync & active window
     wire sync_next;
     wire video_next;
 
     assign sync_next =
-        (is_broad_vsync     && (h_cnt < BROAD_CLKS)) ||
-        (is_equalizing      && (h_cnt < EQ_CLKS))    ||
-        (is_normal_hsync_hl && (h_cnt < HSYNC_CLKS));
+        (is_broad_vsync     && (h_cnt < BROAD_12)) ||
+        (is_equalizing      && (h_cnt < EQ_12))    ||
+        (is_normal_hsync_hl && (h_cnt < HSYNC_12));
 
     assign video_next =
-        is_active_line && (h_line_clk >= ACTIVE_START) && (h_line_clk <= ACTIVE_END);
+        is_active_line && (h_line_clk >= ACT_START_13) && (h_line_clk <= ACT_END_13);
 
-    // Compute interlaced frame_y (0 .. 575):
-    //   Field 1: line_in_field = (hl_cnt - 44) >> 1 (0..287) -> even frame_y = 2*line_in_field
-    //   Field 2: line_in_field = (hl_cnt - 670) >> 1 (0..286) -> odd frame_y = 2*line_in_field + 1
     wire [10:0] f1_hl_off = hl_cnt - 11'd44;
     wire [10:0] f2_hl_off = hl_cnt - 11'd670;
     wire [9:0]  frame_y_next;
@@ -133,7 +112,6 @@ module pal_sync_gen (
                           is_f2_active_hl ? {f2_hl_off[9:1], 1'b1} :
                                             10'd0;
 
-    // Registered outputs for clean timing at 99.5 MHz
     always @(posedge clk) begin
         if (!rst_n) begin
             sync_active  <= 1'b0;
@@ -151,7 +129,7 @@ module pal_sync_gen (
             blank_active <= (~sync_next) & (~video_next);
             field_odd    <= (hl_cnt >= 11'd625);
             vsync_pulse  <= (h_cnt == 12'd0) && ((hl_cnt == 11'd0) || (hl_cnt == 11'd625));
-            active_x     <= video_next ? (h_line_clk - ACTIVE_START) : 13'd0;
+            active_x     <= video_next ? (h_line_clk - ACT_START_13) : 13'd0;
             frame_y      <= frame_y_next;
             hl_idx       <= hl_cnt;
             h_half_cnt   <= h_cnt;

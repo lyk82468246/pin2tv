@@ -18,16 +18,18 @@
 
 `timescale 1ns / 1ps
 
-module pal_testcard_mono (
-    input  wire        clk,          // 99.500 MHz
+module pal_testcard_mono #(
+    parameter integer ACTIVE_PX = 647  // 647 @ 99.5 MHz, 613 @ 94.25 MHz
+) (
+    input  wire        clk,
     input  wire        rst_n,
     input  wire [1:0]  pattern_sel,
     input  wire        sync_active,
     input  wire        video_active,
     input  wire        vsync_pulse,  // 50 Hz field pulse (updates PAt-04 box motion)
-    input  wire [12:0] active_x,     // 0 .. 5173
+    input  wire [12:0] active_x,     // Horizontal active clock offset
     input  wire [9:0]  frame_y,      // 0 .. 575
-    output reg         out_sync,     // Pipeline-aligned sync flag (2-cycle latency)
+    output reg         out_sync,     // Pipeline-aligned sync flag (3-cycle latency)
     output reg  [7:0]  env_amp       // Pipeline-aligned 8-bit AM carrier envelope
 );
 
@@ -37,18 +39,20 @@ module pal_testcard_mono (
     localparam [7:0] ENV_WHITE = 8'd32;  //  12.5%
     localparam [7:0] ENV_GRAY  = 8'd105; // ~41.2% mid-gray
 
-    // Coarse pixel X coordinate: 0 .. 646 (each pixel = 8 clocks @ 99.5 MHz => ~12.44 MHz)
+    localparam [9:0] PX_CENTER = ACTIVE_PX / 2;
+    localparam [9:0] BAR_W     = ACTIVE_PX / 8;
+
+    // Coarse pixel X coordinate: 0 .. ACTIVE_PX-1 (each pixel = 8 clk_sys cycles)
     wire [9:0] px = active_x[12:3];
     wire [9:0] py = frame_y;
 
     // -------------------------------------------------------------------------
     // PAt-04: Bouncing white box state (updated at 50 fields/sec)
-    // Playfield: x in [24 .. 622], y in [24 .. 551], box = 80 x 72 pixels
     // -------------------------------------------------------------------------
     localparam [9:0] BOX_W    = 10'd80;
     localparam [9:0] BOX_H    = 10'd72;
     localparam [9:0] BOX_XMIN = 10'd24;
-    localparam [9:0] BOX_XMAX = 10'd542; // 622 - 80
+    localparam [9:0] BOX_XMAX = ACTIVE_PX - 10'd104; // ACTIVE_PX - 24 - 80
     localparam [9:0] BOX_YMIN = 10'd24;
     localparam [9:0] BOX_YMAX = 10'd478; // 550 - 72
 
@@ -111,23 +115,23 @@ module pal_testcard_mono (
     reg [10:0] s0_abs_dy;
     reg        s0_in_box;
 
-    // Signed offsets from screen center (323, 288)
-    wire signed [10:0] dx_raw = $signed({1'b0, px}) - 11'sd323;
+    // Signed offsets from screen center (PX_CENTER, 288)
+    wire signed [10:0] dx_raw = $signed({1'b0, px}) - $signed({1'b0, PX_CENTER});
     wire signed [10:0] dy_raw = $signed({1'b0, py}) - 11'sd288;
     // Aspect correction for 4:3 TV: scale dx by 1.25 (dx + dx/4)
     wire signed [11:0] dx_scaled = dx_raw + (dx_raw >>> 2);
     wire [10:0] abs_dx = dx_scaled[11] ? (~dx_scaled[10:0] + 11'd1) : dx_scaled[10:0];
     wire [10:0] abs_dy = dy_raw[10]    ? (~dy_raw[10:0]    + 11'd1) : dy_raw[10:0];
 
-    // 8 equal bars across px = 0..646 (each bar ~81 pixels wide)
+    // 8 equal bars across px = 0..ACTIVE_PX-1
     wire [2:0] bar_idx_w =
-        (px < 10'd81)  ? 3'd0 :
-        (px < 10'd162) ? 3'd1 :
-        (px < 10'd243) ? 3'd2 :
-        (px < 10'd324) ? 3'd3 :
-        (px < 10'd405) ? 3'd4 :
-        (px < 10'd486) ? 3'd5 :
-        (px < 10'd567) ? 3'd6 : 3'd7;
+        (px < (BAR_W * 1)) ? 3'd0 :
+        (px < (BAR_W * 2)) ? 3'd1 :
+        (px < (BAR_W * 3)) ? 3'd2 :
+        (px < (BAR_W * 4)) ? 3'd3 :
+        (px < (BAR_W * 5)) ? 3'd4 :
+        (px < (BAR_W * 6)) ? 3'd5 :
+        (px < (BAR_W * 7)) ? 3'd6 : 3'd7;
 
     always @(posedge clk) begin
         if (!rst_n) begin
@@ -211,15 +215,15 @@ module pal_testcard_mono (
 
     // Pattern 1: 8-step gray bars + top/bottom white/black calibration border
     wire is_p1_border_white = (s1_py < 10'd16) || (s1_py >= 10'd560) ||
-                              (s1_px < 10'd10) || (s1_px >= 10'd636);
+                              (s1_px < 10'd10) || (s1_px >= (ACTIVE_PX - 10'd10));
     wire is_p1_border_black = ((s1_py >= 10'd16 && s1_py < 10'd32) ||
                                (s1_py >= 10'd544 && s1_py < 10'd560));
 
     // Pattern 2: Broadcast grid + center crosshair + circle (R~196) + inner diamond (D~136)
-    wire is_p2_outer   = (s1_px < 10'd8) || (s1_px >= 10'd638) ||
+    wire is_p2_outer   = (s1_px < 10'd8) || (s1_px >= (ACTIVE_PX - 10'd8)) ||
                          (s1_py < 10'd8) || (s1_py >= 10'd568);
     wire is_p2_grid    = (s1_px[5:0] < 6'd3) || (s1_py[5:0] < 6'd3);
-    wire is_p2_cross   = ((s1_px >= 10'd321 && s1_px <= 10'd325) ||
+    wire is_p2_cross   = ((s1_px >= (PX_CENTER - 10'd2) && s1_px <= (PX_CENTER + 10'd2)) ||
                           (s1_py >= 10'd286 && s1_py <= 10'd290));
     wire is_p2_circle  = (s1_r2 >= 20'd36800) && (s1_r2 <= 20'd40400);
     wire is_p2_diamond = (s1_manhattan >= 11'd134) && (s1_manhattan <= 11'd140);
@@ -228,7 +232,7 @@ module pal_testcard_mono (
     wire is_p3_white   = s1_px[5] ^ s1_py[5];
 
     // Pattern 4: Border + bouncing white box
-    wire is_p4_border  = (s1_px < 10'd12) || (s1_px >= 10'd634) ||
+    wire is_p4_border  = (s1_px < 10'd12) || (s1_px >= (ACTIVE_PX - 10'd12)) ||
                          (s1_py < 10'd12) || (s1_py >= 10'd564);
 
     reg [7:0] vid_env;

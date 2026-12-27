@@ -1,0 +1,49 @@
+# ==============================================================================
+# ALINX AX309 Constraints — pal_uhf (UHF DS-13 471.250 MHz PAL-D/K Console)
+# Device: Xilinx Spartan-6 xc6slx9-2ftg256 (ISE 14.7 UCF)
+# All pins verified directly against docs/AX309_UG.pdf & AGENTS.md
+# ==============================================================================
+
+# 50 MHz Crystal Oscillator (Bank 2, GCLK0)
+NET "sys_clk"     LOC = T8  | IOSTANDARD = LVCMOS33;
+NET "sys_clk"     TNM_NET = "tnm_sys_clk";
+TIMESPEC "TS_sys_clk" = PERIOD "tnm_sys_clk" 20.0 ns HIGH 50%;
+
+# Active-low Reset Push Button (Bank 3)
+NET "sys_rst_n"   LOC = L3  | IOSTANDARD = LVCMOS33;
+
+# Active-low User Push Buttons KEY1..KEY4 (Bank 3)
+NET "key_n<0>"    LOC = C3  | IOSTANDARD = LVCMOS33;
+NET "key_n<1>"    LOC = D3  | IOSTANDARD = LVCMOS33;
+NET "key_n<2>"    LOC = E4  | IOSTANDARD = LVCMOS33;
+NET "key_n<3>"    LOC = E3  | IOSTANDARD = LVCMOS33;
+
+# Active-high Status LEDs (Bank 2)
+NET "led<0>"      LOC = P4  | IOSTANDARD = LVCMOS33;
+NET "led<1>"      LOC = N5  | IOSTANDARD = LVCMOS33;
+NET "led<2>"      LOC = P5  | IOSTANDARD = LVCMOS33;
+NET "led<3>"      LOC = M6  | IOSTANDARD = LVCMOS33;
+
+# 6-Digit Common-Anode 7-Segment Display (Bank 0, active-low segments & enables)
+NET "seg_n<0>"    LOC = C7  | IOSTANDARD = LVCMOS33; # DIG[0] = A
+NET "seg_n<1>"    LOC = E6  | IOSTANDARD = LVCMOS33; # DIG[1] = B
+NET "seg_n<2>"    LOC = C5  | IOSTANDARD = LVCMOS33; # DIG[2] = C
+NET "seg_n<3>"    LOC = F7  | IOSTANDARD = LVCMOS33; # DIG[3] = D
+NET "seg_n<4>"    LOC = D6  | IOSTANDARD = LVCMOS33; # DIG[4] = E
+NET "seg_n<5>"    LOC = E7  | IOSTANDARD = LVCMOS33; # DIG[5] = F
+NET "seg_n<6>"    LOC = D5  | IOSTANDARD = LVCMOS33; # DIG[6] = G
+NET "seg_n<7>"    LOC = C6  | IOSTANDARD = LVCMOS33; # DIG[7] = DP
+
+NET "sel_n<0>"    LOC = D8  | IOSTANDARD = LVCMOS33; # SEL[0] (rightmost)
+NET "sel_n<1>"    LOC = E8  | IOSTANDARD = LVCMOS33; # SEL[1]
+NET "sel_n<2>"    LOC = F9  | IOSTANDARD = LVCMOS33; # SEL[2]
+NET "sel_n<3>"    LOC = F10 | IOSTANDARD = LVCMOS33; # SEL[3]
+NET "sel_n<4>"    LOC = E10 | IOSTANDARD = LVCMOS33; # SEL[4]
+NET "sel_n<5>"    LOC = D9  | IOSTANDARD = LVCMOS33; # SEL[5] (leftmost)
+
+# Active-low Buzzer (Bank 1, J11 via jumper CB1)
+NET "buzzer_n"    LOC = J11 | IOSTANDARD = LVCMOS33;
+
+# Single-Pin 471.250 MHz UHF DS-13 RF Output (Bank 1, J2 Pin 3 = K16, adjacent to J2 Pin 1 GND)
+# DRIVE=8 balances crisp 471.25 MHz edge rate with ultra-low indoor lab emissions.
+NET "rf_out"      LOC = K16 | IOSTANDARD = LVCMOS33 | SLEW = FAST | DRIVE = 8;
