@@ -1,0 +1,53 @@
+# ==============================================================================
+# ALINX AX309 Constraints — rf_probe (Bare-Metal 175 MHz / 1 Hz Hardware Probe)
+# Device: Xilinx Spartan-6 xc6slx9-2ftg256 (ISE 14.7 UCF)
+# All pins verified directly against docs/AX309_UG.pdf & AGENTS.md
+# ==============================================================================
+
+# 50 MHz Crystal Oscillator (Bank 2, GCLK0)
+NET "sys_clk"     LOC = T8  | IOSTANDARD = LVCMOS33;
+NET "sys_clk"     TNM_NET = "tnm_sys_clk";
+TIMESPEC "TS_sys_clk" = PERIOD "tnm_sys_clk" 20.0 ns HIGH 50%;
+
+# False-path (TIG) on slow 50 MHz -> 175 MHz 2-FF control synchronizer inputs
+NET "d0_50m"      TIG;
+NET "d1_50m"      TIG;
+
+# Active-low Reset Push Button (Bank 3)
+NET "sys_rst_n"   LOC = L3  | IOSTANDARD = LVCMOS33;
+
+# Active-low User Push Buttons KEY1..KEY4 (Bank 3)
+NET "key_n<0>"    LOC = C3  | IOSTANDARD = LVCMOS33;
+NET "key_n<1>"    LOC = D3  | IOSTANDARD = LVCMOS33;
+NET "key_n<2>"    LOC = E4  | IOSTANDARD = LVCMOS33;
+NET "key_n<3>"    LOC = E3  | IOSTANDARD = LVCMOS33;
+
+# Active-high Status LEDs (Bank 2)
+NET "led<0>"      LOC = P4  | IOSTANDARD = LVCMOS33;
+NET "led<1>"      LOC = N5  | IOSTANDARD = LVCMOS33;
+NET "led<2>"      LOC = P5  | IOSTANDARD = LVCMOS33;
+NET "led<3>"      LOC = M6  | IOSTANDARD = LVCMOS33;
+
+# 6-Digit Common-Anode 7-Segment Display (Bank 0)
+NET "seg_n<0>"    LOC = C7  | IOSTANDARD = LVCMOS33;
+NET "seg_n<1>"    LOC = E6  | IOSTANDARD = LVCMOS33;
+NET "seg_n<2>"    LOC = C5  | IOSTANDARD = LVCMOS33;
+NET "seg_n<3>"    LOC = F7  | IOSTANDARD = LVCMOS33;
+NET "seg_n<4>"    LOC = D6  | IOSTANDARD = LVCMOS33;
+NET "seg_n<5>"    LOC = E7  | IOSTANDARD = LVCMOS33;
+NET "seg_n<6>"    LOC = D5  | IOSTANDARD = LVCMOS33;
+NET "seg_n<7>"    LOC = C6  | IOSTANDARD = LVCMOS33;
+
+NET "sel_n<0>"    LOC = D8  | IOSTANDARD = LVCMOS33;
+NET "sel_n<1>"    LOC = E8  | IOSTANDARD = LVCMOS33;
+NET "sel_n<2>"    LOC = F9  | IOSTANDARD = LVCMOS33;
+NET "sel_n<3>"    LOC = F10 | IOSTANDARD = LVCMOS33;
+NET "sel_n<4>"    LOC = E10 | IOSTANDARD = LVCMOS33;
+NET "sel_n<5>"    LOC = D9  | IOSTANDARD = LVCMOS33;
+
+# Active-low Buzzer (Bank 1, J11 via jumper CB1)
+NET "buzzer_n"    LOC = J11 | IOSTANDARD = LVCMOS33;
+
+# Maximum-Drive Bare-Metal Probe Output on J2 Pin 3 (K16, Bank 1)
+# 175.000 MHz full 3.3 Vpp fundamental (+14 dBm), 3rd harmonic at 525.000 MHz UHF, or 1 Hz DC!
+NET "rf_out"      LOC = K16 | IOSTANDARD = LVCMOS33 | SLEW = FAST | DRIVE = 24;

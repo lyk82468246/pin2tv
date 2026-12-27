@@ -33,6 +33,17 @@ $Targets = @{
             "rtl\common\blinky_top.v"
         )
     }
+    "rf_probe" = @{
+        Top     = "rf_probe_top"
+        Part    = "xc6slx9-2-ftg256"
+        Ucf     = "constraints\ax309_rf_probe.ucf"
+        Sources = @(
+            "rtl\common\key_debounce.v",
+            "rtl\common\seg7_panel.v",
+            "rtl\common\buzzer_beep.v",
+            "rtl\common\rf_probe_top.v"
+        )
+    }
     "pal_mono" = @{
         Top     = "pal_mono_top"
         Part    = "xc6slx9-2-ftg256"

@@ -52,6 +52,7 @@ module seg7_panel #(
     localparam [5:0] CH_t     = 6'd21;
     localparam [5:0] CH_U     = 6'd22;
     localparam [5:0] CH_DASH  = 6'd23;
+    localparam [5:0] CH_H     = 6'd24;
     localparam [5:0] CH_BLANK = 6'd31;
 
     localparam [17:0] SCAN_MAX = DIGIT_CYCLES - 1;
@@ -119,6 +120,7 @@ module seg7_panel #(
             CH_t:       seg_on = 7'b1111000;
             CH_U:       seg_on = 7'b0111110;
             CH_DASH:    seg_on = 7'b1000000;
+            CH_H:       seg_on = 7'b1110110;
             default:    seg_on = 7'b0000000;
         endcase
     end
