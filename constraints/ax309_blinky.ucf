@@ -1,0 +1,19 @@
+# ==============================================================================
+# ALINX AX309 Constraints — Milestone 0 (blinky)
+# Device: Xilinx Spartan-6 xc6slx9-2ftg256 (ISE 14.7 UCF)
+# Verified pins per AGENTS.md / docs/AX309_UG.pdf
+# ==============================================================================
+
+# 50 MHz Crystal Oscillator
+NET "sys_clk"     LOC = T8  | IOSTANDARD = LVCMOS33;
+NET "sys_clk"     TNM_NET = "tnm_sys_clk";
+TIMESPEC "TS_sys_clk" = PERIOD "tnm_sys_clk" 20.0 ns HIGH 50%;
+
+# Active-low Reset Push Button
+NET "sys_rst_n"   LOC = L3  | IOSTANDARD = LVCMOS33;
+
+# Active-high User LEDs
+NET "led<0>"      LOC = P4  | IOSTANDARD = LVCMOS33;
+NET "led<1>"      LOC = N5  | IOSTANDARD = LVCMOS33;
+NET "led<2>"      LOC = P5  | IOSTANDARD = LVCMOS33;
+NET "led<3>"      LOC = M6  | IOSTANDARD = LVCMOS33;
