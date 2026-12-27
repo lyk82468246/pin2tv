@@ -47,17 +47,43 @@ Always monitor utilization after every `map` / `par` run and respect the hard de
 
 ### Rule 2 — Never Guess Pin Assignments
 - Never invent or guess pin locations. Any newly added pin (SDRAM, MicroSD, expansion header, buttons, UART, etc.) **MUST** be verified directly against [`docs/AX309_UG.pdf`](docs/AX309_UG.pdf) before being added to any `.ucf` file and documented in the table below.
-- **Verified AX309 Pin Table**:
+- **Verified AX309 Pin Table** (verified directly against `docs/AX309_UG.pdf` + `xc6slx9-2ftg256` pad report):
 
-| Signal | Pin | IOSTANDARD | Polarity / Notes | Status |
-| --- | --- | --- | --- | --- |
-| `sys_clk` | `T8` | `LVCMOS33` | 50 MHz oscillator input | Verified |
-| `sys_rst_n` | `L3` | `LVCMOS33` | Active-low push-button reset | Verified |
-| `led[0]` | `P4` | `LVCMOS33` | Active-high LED 0 | Verified |
-| `led[1]` | `N5` | `LVCMOS33` | Active-high LED 1 | Verified |
-| `led[2]` | `P5` | `LVCMOS33` | Active-high LED 2 | Verified |
-| `led[3]` | `M6` | `LVCMOS33` | Active-high LED 3 | Verified |
-| `rf_out` (candidate) | `K16` | `LVCMOS33` | J2 Pin 3 (adjacent to J2 Pin 1 GND; 33 Ω series R on board) | Candidate — re-verify in `docs/AX309_UG.pdf` before M1 |
+| Signal | Pin | Bank | IOSTANDARD | Polarity / Hardware Notes | Status |
+| --- | --- | :---: | --- | --- | --- |
+| `sys_clk` | `T8` | 2 | `LVCMOS33` | 50 MHz active crystal (`GCLK0`) | Verified |
+| `sys_rst_n` | `L3` | 3 | `LVCMOS33` | Active-low reset push-button (`KEY6`) | Verified |
+| `led[0]` | `P4` | 2 | `LVCMOS33` | Active-high LED 0 (`1` = ON) | Verified |
+| `led[1]` | `N5` | 2 | `LVCMOS33` | Active-high LED 1 (`1` = ON) | Verified |
+| `led[2]` | `P5` | 2 | `LVCMOS33` | Active-high LED 2 (`1` = ON) | Verified |
+| `led[3]` | `M6` | 2 | `LVCMOS33` | Active-high LED 3 (`1` = ON) | Verified |
+| `key_n[0]` (`KEY1`) | `C3` | 3 | `LVCMOS33` | Active-low user push-button (`0` = pressed) | Verified |
+| `key_n[1]` (`KEY2`) | `D3` | 3 | `LVCMOS33` | Active-low user push-button (`0` = pressed) | Verified |
+| `key_n[2]` (`KEY3`) | `E4` | 3 | `LVCMOS33` | Active-low user push-button (`0` = pressed) | Verified |
+| `key_n[3]` (`KEY4`) | `E3` | 3 | `LVCMOS33` | Active-low user push-button (`0` = pressed) | Verified |
+| `seg_n[0]` (`DIG[0]` / Seg A) | `C7` | 0 | `LVCMOS33` | Common-anode 7-seg, active-low (`0` = ON) | Verified |
+| `seg_n[1]` (`DIG[1]` / Seg B) | `E6` | 0 | `LVCMOS33` | Common-anode 7-seg, active-low (`0` = ON) | Verified |
+| `seg_n[2]` (`DIG[2]` / Seg C) | `C5` | 0 | `LVCMOS33` | Common-anode 7-seg, active-low (`0` = ON) | Verified |
+| `seg_n[3]` (`DIG[3]` / Seg D) | `F7` | 0 | `LVCMOS33` | Common-anode 7-seg, active-low (`0` = ON) | Verified |
+| `seg_n[4]` (`DIG[4]` / Seg E) | `D6` | 0 | `LVCMOS33` | Common-anode 7-seg, active-low (`0` = ON) | Verified |
+| `seg_n[5]` (`DIG[5]` / Seg F) | `E7` | 0 | `LVCMOS33` | Common-anode 7-seg, active-low (`0` = ON) | Verified |
+| `seg_n[6]` (`DIG[6]` / Seg G) | `D5` | 0 | `LVCMOS33` | Common-anode 7-seg, active-low (`0` = ON) | Verified |
+| `seg_n[7]` (`DIG[7]` / DP) | `C6` | 0 | `LVCMOS33` | Common-anode 7-seg, active-low (`0` = ON) | Verified |
+| `sel_n[0]` (`SEL[0]`, rightmost) | `D8` | 0 | `LVCMOS33` | PNP 9012 digit enable, active-low (`0` = ON), digit 0 (rightmost) | Verified |
+| `sel_n[1]` (`SEL[1]`) | `E8` | 0 | `LVCMOS33` | PNP 9012 digit enable, active-low (`0` = ON), digit 1 | Verified |
+| `sel_n[2]` (`SEL[2]`) | `F9` | 0 | `LVCMOS33` | PNP 9012 digit enable, active-low (`0` = ON), digit 2 | Verified |
+| `sel_n[3]` (`SEL[3]`) | `F10` | 0 | `LVCMOS33` | PNP 9012 digit enable, active-low (`0` = ON), digit 3 | Verified |
+| `sel_n[4]` (`SEL[4]`) | `E10` | 0 | `LVCMOS33` | PNP 9012 digit enable, active-low (`0` = ON), digit 4 | Verified |
+| `sel_n[5]` (`SEL[5]`, leftmost) | `D9` | 0 | `LVCMOS33` | PNP 9012 digit enable, active-low (`0` = ON), digit 5 (leftmost) | Verified |
+| `buzzer_n` (`BUZZER`) | `J11` | 1 | `LVCMOS33` | PNP 9012 active buzzer via `CB1` jumper, active-low (`0` = beep, `1` = silent) | Verified |
+| `rf_out` (`J2 Pin 3`) | `K16` | 1 | `LVCMOS33` | `J2 Pin 3` (adjacent to `J2 Pin 1 GND`, 33 Ω series R on board, `SLEW=FAST DRIVE=12`) | Verified |
+
+- **Verified Future-Milestone Pins (Reference from `docs/AX309_UG.pdf`)**:
+  - **DS1302 RTC (M1.5)**: `RTC_SCLK=E13`, `RTC_nRST=C13`, `RTC_DATA=D14`
+  - **CP2102 UART (M1.5)**: `RXD=C11`, `TXD=D12`
+  - **24LC04 EEPROM (M1.5)**: `SDA=P12`, `SCL=N12`
+  - **MicroSD SPI (M3)**: `SD_NCS=N3`, `SD_DIN=L5`, `SD_CLK=M3`, `SD_DOUT=L4`
+  - **SPI Flash M25P16 (M3)**: `SPI_CLK=R11`, `SPI_CS_N=T3`, `SPI_DIN=T10`, `SPI_DOUT=P10`
 
 ### Rule 3 — Build Isolation & Clean Repository
 - ISE CLI tools generate dozens of temporary/intermediate files (`_xmsgs`, `xst`, `.ngc`, `.ngd`, `.ncd`, `.pcf`, `.twr`, `.par`, `.mrp`, `.bgn`, `.drc`, `.pad`, `xlnx_auto_0_xdb`, `iseconfig`, etc.).

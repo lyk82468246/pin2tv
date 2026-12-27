@@ -33,6 +33,21 @@ $Targets = @{
             "rtl\common\blinky_top.v"
         )
     }
+    "pal_mono" = @{
+        Top     = "pal_mono_top"
+        Part    = "xc6slx9-2-ftg256"
+        Ucf     = "constraints\ax309_pal_mono.ucf"
+        Sources = @(
+            "rtl\common\key_debounce.v",
+            "rtl\common\seg7_panel.v",
+            "rtl\common\buzzer_beep.v",
+            "rtl\pal\pal_rf_clkgen.v",
+            "rtl\pal\pal_sync_gen.v",
+            "rtl\pal\pal_testcard_mono.v",
+            "rtl\pal\rf_am_mod_1bit.v",
+            "rtl\pal\pal_mono_top.v"
+        )
+    }
 }
 
 if (-not $Targets.ContainsKey($Target)) {
@@ -297,6 +312,10 @@ $ramb16    = Get-MrpMetric $mrpLines "Number of RAMB16BWERs:"
 $ramb8     = Get-MrpMetric $mrpLines "Number of RAMB8BWERs:"
 $dsp48     = Get-MrpMetric $mrpLines "Number of DSP48A1s:"
 $iobs      = Get-MrpMetric $mrpLines "Number of bonded IOBs:"
+$dcms      = Get-MrpMetric $mrpLines "Number of DCM/DCM_CLKGENs:"
+$plls      = Get-MrpMetric $mrpLines "Number of PLL_ADVs:"
+$bufplls   = Get-MrpMetric $mrpLines "Number of BUFPLLs:"
+$oserdes   = Get-MrpMetric $mrpLines "Number of OSERDES2s:"
 
 $timingScore = $null
 $timingErrors = $null
@@ -326,6 +345,10 @@ Write-Host "  $ramb16"
 Write-Host "  $ramb8"
 Write-Host "  $dsp48"
 Write-Host "  $iobs"
+if ($dcms    -ne "N/A") { Write-Host "  $dcms" }
+if ($plls    -ne "N/A") { Write-Host "  $plls" }
+if ($bufplls -ne "N/A") { Write-Host "  $bufplls" }
+if ($oserdes -ne "N/A") { Write-Host "  $oserdes" }
 Write-Host "------------------------------------------------------------------------" -ForegroundColor DarkGray
 
 if ($null -eq $timingScore) {
